@@ -1,4 +1,4 @@
-import { plans } from '../../lib/store.js';
+import { plans } from '../../lib/catalog.js';
 const compare=[
  ['Free plan','✅ 1 bot forever','❌','Login required','❌ trial coins'],
  ['Weekly plan','KES 30 / 7 days','KES 40 / 7 days','—','8 GRT / 3 days'],
