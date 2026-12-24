@@ -1,0 +1,9 @@
+services:
+  panel:
+    build: .
+    ports: ["3000:3000"]
+    environment: [DATABASE_URL, AUTH_SECRET]
+  worker:
+    build: ./worker
+    environment: [PANEL_URL=http://panel:3000, WORKER_TOKEN]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
