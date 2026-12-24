@@ -15,7 +15,8 @@ const TOKEN=process.env.WORKER_TOKEN||'';
 const WORKER_ID=process.env.WORKER_ID||'worker-1';
 const DATA=process.env.WORKER_DATA_DIR||join(process.cwd(),'worker-data');
 const HERE=dirname(fileURLToPath(import.meta.url));
-const procs=new Map(); // botId -> {child, logs:[], job, restarts, stopping}
+const procs=new Map(); // botId -> {child, logs:[], job, restarts, stopping, pairingCode}
+export const parsePairingCode=(line)=>{ const m=String(line).match(/\[whatsapp\] PAIRING CODE:\s*([A-Za-z0-9-]{4,16})/); return m?m[1].toUpperCase():null; };
 mkdirSync(DATA,{recursive:true});
 
 export function dockerArgs(bot,dir){
@@ -27,7 +28,10 @@ export function dockerArgs(bot,dir){
 }
 const TEMPLATES={'telegram-telegraf':'telegram.mjs','python-telegram':'python-telegram.py',
  'discord-js':'discord.mjs','whatsapp-cloud':'whatsapp-cloud.mjs','whatsapp-baileys':'whatsapp-baileys.mjs',
- 'ai-assistant':'ai-assistant.mjs','api-service':'api-service.mjs'};
+ 'ai-assistant':'ai-assistant.mjs','api-service':'api-service.mjs',
+ 'test-echo':'test-echo.mjs','whatsapp-session':'whatsapp-session.mjs','silva-md':'silva-md.mjs',
+ 'telegram-md':'telegram.mjs','discord-music':'discord.mjs'};
+ // 'python-whatsapp' intentionally unmapped: placeholder, no runner yet — prepareBot errors honestly.
 function run(cmd,args,opts={}){return new Promise((resolve,reject)=>{
   const c=execFile(cmd,args,{timeout:opts.timeout||180000,maxBuffer:4e6,...opts},(e,so,se)=>{
     if(e) reject(new Error((se||so||e.message).slice(-500))); else resolve(so);});});}
@@ -50,7 +54,7 @@ export async function prepareBot(job){
     if(!tpl) throw new Error('No built-in runner for template '+job.template+' — provide a GitHub repo');
     const dest=join(dir,tpl.endsWith('.py')?'main.py':'index.mjs');
     copyFileSync(join(HERE,'templates',tpl),dest); logs.push('[deploy] Template '+job.template+' installed');
-    if(job.template==='whatsapp-baileys'&&!existsSync(join(dir,'node_modules','@whiskeysockets'))){
+    if(['whatsapp-baileys','whatsapp-session','silva-md'].includes(job.template)&&!existsSync(join(dir,'node_modules','@whiskeysockets'))){
       logs.push('[deploy] Installing Baileys…');
       writeFileSync(join(dir,'package.json'),JSON.stringify({type:'module',dependencies:{'@whiskeysockets/baileys':'^6.7.0'}}));
       await run('npm',['install','--omit=dev','--ignore-scripts','--no-audit','--no-fund'],{cwd:dir,timeout:300000});
@@ -93,7 +97,12 @@ export function startBot(job,dir){
     stdio:['ignore','pipe','pipe']});
   const entry={child,job,dir,logs:['[worker] Started '+cmd+' '+args.join(' ')],restarts:procs.get(job.botId)?.restarts||0,stopping:false};
   procs.set(job.botId,entry);
-  const onData=d=>{ for(const line of String(d).split('\n')) if(line.trim()) entry.logs.push(line.slice(0,1000)); };
+  const onData=d=>{ for(const line of String(d).split('\n')){ if(!line.trim()) continue;
+    entry.logs.push(line.slice(0,1000));
+    const code=parsePairingCode(line);
+    if(code&&code!==entry.pairingCode){ entry.pairingCode=code;
+      panel('/api/worker/jobs/none',{method:'POST',body:JSON.stringify({botId:job.botId,pairingCode:code})}).catch(()=>{}); }
+  } };
   child.stdout.on('data',onData); child.stderr.on('data',onData);
   child.on('exit',(code)=>{
     entry.logs.push('[worker] Process exited code '+code);
@@ -118,7 +127,7 @@ export function stopBot(botId,silent=false){
 async function flushLogs(botId){
   const e=procs.get(botId); if(!e||!e.logs.length) return;
   const logs=e.logs.splice(0,e.logs.length);
-  await panel('/api/worker/jobs/none',{method:'POST',body:JSON.stringify({botId,logs})}).catch(err=>{e.logs.unshift(...logs);throw err;});
+  await panel('/api/worker/jobs/none',{method:'POST',body:JSON.stringify({botId,logs,pairingCode:e.pairingCode||undefined})}).catch(err=>{e.logs.unshift(...logs);throw err;});
 }
 async function reportStatus(botId,status){
   await panel('/api/worker/jobs/none',{method:'POST',body:JSON.stringify({botId,status})});
