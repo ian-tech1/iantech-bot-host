@@ -1,1 +1,6 @@
-import{metrics}from'../../../lib/store.js';export const dynamic='force-dynamic';export async function GET(){return Response.json(metrics())}
+
+import { metrics } from '../../../lib/store.js';
+import { userFromRequest,unauthorized } from '../../../lib/auth.js';
+export const dynamic='force-dynamic';
+export async function GET(req){ const u=userFromRequest(req); if(!u) return unauthorized();
+ return Response.json(metrics(u)); }
