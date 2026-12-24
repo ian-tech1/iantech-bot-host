@@ -1,4 +1,4 @@
-import{templates,plans}from'../lib/store.js';
+import{templates,plans}from'../lib/catalog.js';
 export default function Home(){return <main>
 <section className="hero"><p className="eyebrow">BOT HOSTING, SUPERCHARGED</p><h1>Deploy WhatsApp, Telegram & Discord bots in minutes.</h1><p className="lead">One-click templates, pairing codes, live logs, metrics, env editor, GitHub deploys and always-on workers — easier than legacy panels, with more power.</p><div className="row"><a className="btn" href="/dashboard">Deploy a bot →</a><a className="btn ghost" href="/templates">Browse templates</a></div><div className="stats"><div><b>24/7</b><span>Worker-ready design</span></div><div><b>8</b><span>Templates + GitHub</span></div><div><b>4</b><span>Nodes / regions</span></div><div><b>KES 0</b><span>Free plan</span></div></div></section>
 <section><h2>Popular templates</h2><div className="grid">{templates.map(t=><article className="card" key={t.id}><span className="pill">{t.platform}</span><h3>{t.name}</h3><p>{t.desc}</p><small>{t.runtime} · ★ {t.stars}</small><br/><a href={`/dashboard?template=${t.id}`}>Deploy →</a></article>)}</div></section>
