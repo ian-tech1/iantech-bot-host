@@ -30,3 +30,16 @@ if (import.meta.url === 'file://'+process.argv[1]) {
   console.log('IanTech worker agent starting →', PANEL);
   tick(); setInterval(tick, 15000);
 }
+
+// Health endpoint so Railway/Render can keep the worker service alive and
+// the panel can check it. GET /health -> {ok, uptime, panel}
+import { createServer } from 'node:http';
+if (import.meta.url === 'file://'+process.argv[1]) {
+  const port = Number(process.env.PORT || 8080);
+  createServer((req,res)=>{
+    res.setHeader('content-type','application/json');
+    if (req.url==='/health' || req.url==='/') {
+      res.end(JSON.stringify({ok:true,service:'iantech-bot-worker',uptime:Math.floor(process.uptime()),panel:PANEL}));
+    } else { res.statusCode=404; res.end(JSON.stringify({error:'not found'})); }
+  }).listen(port, ()=>console.log('[worker] health on :'+port));
+}
