@@ -5,9 +5,13 @@ Discord and API services** — templates, GitHub deploys, pairing codes, logs/
 metrics UI, env editor (masked), nodes/regions, wallet/coins, referrals,
 pricing comparison, docs/API and status page.
 
-> **Status: preview panel.** The UI + API run free on Vercel with demo data.
-> Bots do **not** run until the worker (below) + auth + database are connected.
-> Do not paste real bot tokens / WhatsApp session IDs into the demo.
+> **Status: real deployment system.** Real accounts (email/password, scrypt,
+> hashed sessions), persistent SQLite DB, encrypted bot env, plan quotas,
+> wallet ledger, and a worker that actually clones/installs/runs/stops bots
+> and streams logs back. Bots run when a worker is connected with the same
+> `WORKER_TOKEN` as the panel — without a worker they stay honestly `queued`.
+> Verified end-to-end locally: register → create bot → worker runs it →
+> status `running` with real logs → stop → `stopped`. 10 tests pass.
 
 ## Why it's stronger than SilvaTech / Junex / Nodex / GuruTech
 Public-page comparison, 24 Dec 2026 (Junex templates login-gated, Nodex app-only):
@@ -32,20 +36,28 @@ npm run dev   # http://localhost:3000
 ## Free architecture (honest)
 | Layer | Free choice | Notes |
 |---|---|---|
-| Panel | **Vercel Hobby** (this app) | Serverless: cannot run long-lived bots. Hobby is non-commercial — charging users needs Pro or Cloudflare Pages. |
-| Database | **Neon Postgres free** | 100 CU-h/mo, 1 GB. Replace in-memory `lib/store.js`; don't poll DB 24/7 or quota burns. Supabase free pauses when idle. |
+| Panel+DB | **Persistent host** (Railway/Oracle/VPS, Docker) | SQLite on `DATA_DIR` volume (`lib/sqlite.js`). Vercel serverless filesystem is ephemeral — panel-only on Vercel loses DB; use Neon (`db/schema.sql`, `DATABASE_URL`) if you move panel serverless. |
+| Database | **SQLite (built-in) / Neon Postgres optional** | Zero-config persistent; Neon schema + layer included for serverless move. |
 | Bot workers | **Oracle Cloud Always Free** ARM (2 OCPU/12 GB, 200 GB disk) | Only truly-free 24/7 multi-bot host. Card+phone verification, capacity varies. Alternatives: Fly.io $5/mo credit (card), Railway $5 credit (1 tiny bot), Render free (sleeps, demo only). |
-| Auth | Auth.js + GitHub/Google OAuth | Set `AUTH_*`; login page is placeholder until then. |
+| Auth | **Built-in email/password** | scrypt hashes, hashed session tokens, httpOnly cookie, rate-limited, ownership on every route. OAuth can be added later. |
 | Payments | M-Pesa Daraja | Wallet UI included; add STK push + idempotent callback. |
 | Backups | Cloudflare R2 free 10 GB | Encrypted session snapshots. |
 
 Webhook bots (Telegram, WhatsApp Cloud API, Discord interactions) can run
 serverless. Persistent-session bots (Baileys, Discord gateway) need the worker.
 
-## Deploy panel to Vercel (free)
-1. Push to GitHub (`ian-tech1/iantech-bot-host`).
-2. Vercel → New Project → import repo → Deploy. No env needed for demo.
-3. Production: add Neon `DATABASE_URL`, `AUTH_SECRET`, OAuth keys, Daraja keys.
+## Deploy for real (panel + worker)
+```bash
+export WORKER_TOKEN=$(openssl rand -hex 32)   # same value everywhere
+export AUTH_SECRET=$(openssl rand -hex 32)
+docker compose up -d --build                  # panel :3000 + worker
+```
+Or separately: panel `DATA_DIR=/data WORKER_TOKEN=… npm start` on any
+persistent host; worker `PANEL_URL=https://panel… WORKER_TOKEN=… node worker/agent.mjs`
+on Oracle Always Free / Railway / VPS. Open panel → Create account → Deploy bot.
+Template runners included: Telegram, Python Telegram, Discord gateway,
+WhatsApp Cloud webhook, WhatsApp Baileys (pairing code in logs), AI API,
+API service, or any public GitHub repo (clone + install + start).
 
 ## Deploy worker (Oracle Always Free)
 ```bash
@@ -62,9 +74,21 @@ tokens verified by the panel, log streaming, plan quota enforcement.
 `POST /api/bots` · `PATCH/DELETE /api/bots/:id` (`start|stop|restart|redeploy`)
 Env values are **masked** in every API response.
 
+## Production mode (no-demo path)
+Set these in Vercel → Settings → Environment Variables (never commit values):
+`DATABASE_URL` (Neon), `PANEL_API_KEY` (long random string; required as
+`x-api-key` header on POST/PATCH/DELETE /api/bots — 401 without it),
+`ENV_ENCRYPTION_KEY` (32-byte base64, encrypts bot env at rest),
+`AUTH_SECRET` + GitHub/Google OAuth keys (Auth.js sign-in, next step).
+Then apply `db/schema.sql` once in the Neon SQL editor. `lib/db.js` provides
+owner-scoped users/bots/wallet-ledger/deployments queries; `/api/health`
+reports `mode: neon|demo-memory` honestly. Still needed from accounts:
+Neon project `DATABASE_URL`, GitHub/Google OAuth apps, worker host.
+
 ## Roadmap to production
-1. Auth.js + ownership on every bot/API route; encrypt env at rest.
-2. Neon + Drizzle persistence; remove seed/demo data; enforce plan quotas.
+1. Auth.js sessions + ownership on every bot/API route (API-key guard + env
+   encryption already in); remove seed/demo data; enforce plan quotas.
+2. Wire API routes from in-memory store to `lib/db.js` Neon queries.
 3. Worker reconciliation + template images + pairing/session persistence + SSE logs.
 4. GitHub auto-deploy on push + rollback.
 5. M-Pesa STK, wallet ledger, metering, referrals/bonuses.

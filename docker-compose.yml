@@ -2,8 +2,11 @@ services:
   panel:
     build: .
     ports: ["3000:3000"]
-    environment: [DATABASE_URL, AUTH_SECRET]
+    environment: [AUTH_SECRET, WORKER_TOKEN, DATA_DIR=/data]
+    volumes: ["panel-data:/data"]
   worker:
     build: ./worker
-    environment: [PANEL_URL=http://panel:3000, WORKER_TOKEN]
-    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    environment: [PANEL_URL=http://panel:3000, WORKER_TOKEN, WORKER_ID=worker-1]
+    volumes: ["worker-data:/data"]
+    # For WORKER_MODE=docker also mount /var/run/docker.sock (host-root equivalent — isolate this host)
+volumes: { panel-data: {}, worker-data: {} }
