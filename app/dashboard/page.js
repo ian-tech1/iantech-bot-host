@@ -1,0 +1,83 @@
+'use client';
+import { useEffect, useState } from 'react';
+export default function Dashboard(){
+  const [bots,setBots]=useState([]); const [templates,setTemplates]=useState([]);
+  const [nodes,setNodes]=useState([]); const [activity,setActivity]=useState([]);
+  const [selected,setSelected]=useState(null); const [name,setName]=useState('My WhatsApp Bot');
+  const [template,setTemplate]=useState('whatsapp-baileys'); const [repo,setRepo]=useState('');
+  const [node,setNode]=useState('ke-nairobi-1'); const [env,setEnv]=useState('PREFIX=.\nOWNER_NUMBER=');
+  const [q,setQ]=useState(''); const [msg,setMsg]=useState('');
+  const load=async()=>{ const b=await (await fetch('/api/bots')).json(); setBots(b.bots);
+    setSelected(s=>b.bots.find(x=>x.id===s?.id)||b.bots[0]); };
+  useEffect(()=>{ load();
+    fetch('/api/templates').then(r=>r.json()).then(d=>setTemplates(d.templates));
+    fetch('/api/nodes').then(r=>r.json()).then(d=>setNodes(d.nodes));
+    fetch('/api/activity').then(r=>r.json()).then(d=>setActivity(d.activity));
+    const t=new URLSearchParams(location.search).get('template'); if(t) setTemplate(t);
+  },[]);
+  const create=async e=>{ e.preventDefault(); setMsg('');
+    const envObj=Object.fromEntries(env.split('\n').map(l=>l.trim()).filter(l=>l.includes('='))
+      .map(l=>{const i=l.indexOf('=');return [l.slice(0,i).trim(),l.slice(i+1).trim()];}));
+    const r=await fetch('/api/bots',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({name,template,repo:repo||undefined,node,env:envObj})});
+    const d=await r.json(); if(!r.ok){ setMsg(d.error||'Deploy failed'); return; }
+    setMsg('Queued: '+d.bot.name+(d.bot.pairingCode?(' · Pairing code '+d.bot.pairingCode):'')); load(); };
+  const act=async action=>{ if(!selected) return;
+    await fetch('/api/bots/'+selected.id,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action})}); load(); };
+  const del=async()=>{ if(!selected||!confirm('Delete '+selected.name+'?')) return;
+    await fetch('/api/bots/'+selected.id,{method:'DELETE'}); setSelected(null); load(); };
+  const shown=bots.filter(b=>(b.name+b.platform+b.status).toLowerCase().includes(q.toLowerCase()));
+  return <main><h1>Dashboard</h1>
+  <p>Wallet: <b>1,250 coins</b> · Plan Starter · <a href="/wallet">Top up</a> · <a href="/servers">Nodes</a></p>
+  <div className="stats">
+    <div><b>{bots.length}</b><span>Bots</span></div>
+    <div><b>{bots.filter(b=>b.status==='running').length}</b><span>Running (demo)</span></div>
+    <div><b>{bots.reduce((a,b)=>a+b.ram,0)} MB</b><span>RAM used</span></div>
+    <div><b>{bots.reduce((a,b)=>a+b.cpu,0)}%</b><span>CPU</span></div>
+  </div>
+  <section className="card"><h2>Deploy new bot</h2>
+    <form onSubmit={create}>
+      <label>Bot name</label><input value={name} onChange={e=>setName(e.target.value)} required maxLength={60}/>
+      <label>Template</label>
+      <select value={template} onChange={e=>setTemplate(e.target.value)}>
+        {templates.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+      </select>
+      <label>GitHub repo URL (optional, for custom deploy)</label>
+      <input placeholder="https://github.com/owner/repo" value={repo} onChange={e=>setRepo(e.target.value)}/>
+      <label>Node / region</label>
+      <select value={node} onChange={e=>setNode(e.target.value)}>
+        {nodes.filter(n=>n.status==='online').map(n=><option key={n.id} value={n.id}>{n.name} — {n.region}</option>)}
+      </select>
+      <label>Environment variables (KEY=value, one per line) — demo only, never paste real tokens yet</label>
+      <textarea rows="4" value={env} onChange={e=>setEnv(e.target.value)}/>
+      <button className="btn">Deploy bot</button> {msg&&<span>{msg}</span>}
+    </form></section>
+  <section className="card"><h2>Your bots</h2>
+    <input placeholder="Search bots…" value={q} onChange={e=>setQ(e.target.value)} style={{maxWidth:320}}/>
+    <table className="table"><thead><tr><th>Name</th><th>Platform</th><th>Status</th><th>Node</th><th>RAM</th><th>Uptime</th></tr></thead>
+    <tbody>{shown.map(b=><tr key={b.id} onClick={()=>setSelected(b)} style={{cursor:'pointer'}}>
+      <td>{b.name}</td><td>{b.platform}</td><td className={'status '+b.status}>● {b.status}</td>
+      <td>{b.node}</td><td>{b.ram}/{b.ramLimit} MB</td><td>{b.uptime}</td></tr>)}</tbody></table>
+  </section>
+  {selected&&<section className="card"><h2>{selected.name}</h2>
+    <p>{selected.platform} · {selected.runtime} · Node {selected.node} · Restarts {selected.restarts}
+    {selected.pairingCode?(' · Pairing code '+selected.pairingCode):''}</p>
+    <p>RAM {selected.ram}/{selected.ramLimit} MB</p>
+    <div className="bar"><i style={{width:Math.min(100,selected.ram/selected.ramLimit*100)+'%'}}/></div>
+    <p>CPU {selected.cpu}%</p><div className="bar"><i style={{width:selected.cpu+'%'}}/></div><br/>
+    <div className="row" style={{justifyContent:'flex-start'}}>
+      <button className="btn" onClick={()=>act('start')}>Start</button>
+      <button className="btn ghost" onClick={()=>act('restart')}>Restart</button>
+      <button className="btn ghost" onClick={()=>act('redeploy')}>Redeploy</button>
+      <button className="btn ghost" onClick={()=>act('stop')}>Stop</button>
+      <button className="btn ghost" onClick={del}>Delete</button>
+    </div>
+    <h3>Logs</h3><div className="logs">{selected.logs.join('\n')}</div>
+    <h3>Environment (masked)</h3>
+    <div className="logs">{Object.entries(selected.env||{}).map(([k,v])=>k+'='+v).join('\n')||'No env vars'}</div>
+  </section>}
+  <section className="card"><h2>Activity</h2>
+    {activity.map(a=><p key={a.id}>{a.text} <small>· {a.at}</small></p>)}
+  </section>
+  </main>;
+}
