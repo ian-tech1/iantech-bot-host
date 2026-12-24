@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { templates } from '../../lib/store.js';
+import { templates } from '../../lib/catalog.js';
 export default function Page(){
   const [q,setQ]=useState(''); const [platform,setPlatform]=useState('All');
   const platforms=['All',...new Set(templates.map(t=>t.platform))];
