@@ -5,15 +5,15 @@ export default function Dashboard(){
   const [nodes,setNodes]=useState([]); const [activity,setActivity]=useState([]);
   const [selected,setSelected]=useState(null); const [name,setName]=useState('My WhatsApp Bot');
   const [template,setTemplate]=useState('whatsapp-baileys'); const [repo,setRepo]=useState('');
-  const [node,setNode]=useState('ke-nairobi-1'); const [env,setEnv]=useState('PREFIX=.\nOWNER_NUMBER=');
-  const [q,setQ]=useState(''); const [msg,setMsg]=useState('');
-  const load=async()=>{ const b=await (await fetch('/api/bots')).json(); setBots(b.bots);
+  const [node,setNode]=useState('ke-nairobi-1'); const [env,setEnv]=useState('OWNER_NUMBER=\nPREFIX=.\nBOT_NAME=IAN TECH');
+  const [q,setQ]=useState(''); const [msg,setMsg]=useState(''); const [user,setUser]=useState(null);
+  const load=async()=>{ const r=await fetch('/api/bots'); if(r.status===401){location.href='/login';return;} const b=await r.json(); setBots(b.bots||[]); if(b.user) setUser(b.user);
     setSelected(s=>b.bots.find(x=>x.id===s?.id)||b.bots[0]); };
   useEffect(()=>{ load();
     fetch('/api/templates').then(r=>r.json()).then(d=>setTemplates(d.templates));
     fetch('/api/nodes').then(r=>r.json()).then(d=>setNodes(d.nodes));
     fetch('/api/activity').then(r=>r.json()).then(d=>setActivity(d.activity));
-    const t=new URLSearchParams(location.search).get('template'); if(t) setTemplate(t);
+    const t=new URLSearchParams(location.search).get('template'); if(t) setTemplate(t); const iv=setInterval(load,10000); return ()=>clearInterval(iv);
   },[]);
   const create=async e=>{ e.preventDefault(); setMsg('');
     const envObj=Object.fromEntries(env.split('\n').map(l=>l.trim()).filter(l=>l.includes('='))
@@ -21,17 +21,17 @@ export default function Dashboard(){
     const r=await fetch('/api/bots',{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({name,template,repo:repo||undefined,node,env:envObj})});
     const d=await r.json(); if(!r.ok){ setMsg(d.error||'Deploy failed'); return; }
-    setMsg('Queued: '+d.bot.name+(d.bot.pairingCode?(' · Pairing code '+d.bot.pairingCode):'')); load(); };
+    setMsg('Queued: '+d.bot.name+(d.bot.platform==='WhatsApp'?' · waiting for worker pairing code…':'')); load(); };
   const act=async action=>{ if(!selected) return;
     await fetch('/api/bots/'+selected.id,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({action})}); load(); };
   const del=async()=>{ if(!selected||!confirm('Delete '+selected.name+'?')) return;
     await fetch('/api/bots/'+selected.id,{method:'DELETE'}); setSelected(null); load(); };
   const shown=bots.filter(b=>(b.name+b.platform+b.status).toLowerCase().includes(q.toLowerCase()));
   return <main><h1>Dashboard</h1>
-  <p>Wallet: <b>1,250 coins</b> · Plan Starter · <a href="/wallet">Top up</a> · <a href="/servers">Nodes</a></p>
+  <p>{user?<>Signed in as <b>{user.email}</b> · Plan {user.plan} · </>:null}Wallet: <a href="/wallet">coins</a> · <a href="/wallet">Top up</a> · <a href="/servers">Nodes</a></p>
   <div className="stats">
     <div><b>{bots.length}</b><span>Bots</span></div>
-    <div><b>{bots.filter(b=>b.status==='running').length}</b><span>Running (demo)</span></div>
+    <div><b>{bots.filter(b=>b.status==='running').length}</b><span>Running</span></div>
     <div><b>{bots.reduce((a,b)=>a+b.ram,0)} MB</b><span>RAM used</span></div>
     <div><b>{bots.reduce((a,b)=>a+b.cpu,0)}%</b><span>CPU</span></div>
   </div>
@@ -48,7 +48,7 @@ export default function Dashboard(){
       <select value={node} onChange={e=>setNode(e.target.value)}>
         {nodes.filter(n=>n.status==='online').map(n=><option key={n.id} value={n.id}>{n.name} — {n.region}</option>)}
       </select>
-      <label>Environment variables (KEY=value, one per line) — demo only, never paste real tokens yet</label>
+      <label>Environment variables (KEY=value, one per line) — encrypted at rest, masked in UI</label>
       <textarea rows="4" value={env} onChange={e=>setEnv(e.target.value)}/>
       <button className="btn">Deploy bot</button> {msg&&<span>{msg}</span>}
     </form></section>
@@ -60,8 +60,11 @@ export default function Dashboard(){
       <td>{b.node}</td><td>{b.ram}/{b.ramLimit} MB</td><td>{b.uptime}</td></tr>)}</tbody></table>
   </section>
   {selected&&<section className="card"><h2>{selected.name}</h2>
-    <p>{selected.platform} · {selected.runtime} · Node {selected.node} · Restarts {selected.restarts}
-    {selected.pairingCode?(' · Pairing code '+selected.pairingCode):''}</p>
+    <p>{selected.platform} · {selected.runtime} · Node {selected.node} · Restarts {selected.restarts}</p>
+    {selected.platform==='WhatsApp'&&(selected.pairingCode
+      ? <div className="card"><h3>WhatsApp pairing code: {selected.pairingCode}</h3>
+          <p>On your phone open WhatsApp &gt; Linked devices &gt; Link a device &gt; Link with phone number instead, then enter this code. It expires quickly — redeploy/restart the bot for a fresh code if needed.</p></div>
+      : <p>⏳ Waiting for worker pairing code… (the worker reports the real code WhatsApp issues; this page refreshes automatically)</p>)}
     <p>RAM {selected.ram}/{selected.ramLimit} MB</p>
     <div className="bar"><i style={{width:Math.min(100,selected.ram/selected.ramLimit*100)+'%'}}/></div>
     <p>CPU {selected.cpu}%</p><div className="bar"><i style={{width:selected.cpu+'%'}}/></div><br/>
